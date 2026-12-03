@@ -1,0 +1,6 @@
+.git
+.env
+*.pfx
+*.p12
+*.pem
+__pycache__

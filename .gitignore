@@ -1,0 +1,7 @@
+.env
+*.pfx
+*.p12
+*.pem
+__pycache__/
+instance/
+.venv/
