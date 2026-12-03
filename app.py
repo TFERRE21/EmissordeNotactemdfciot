@@ -1,4 +1,4 @@
-import os, json, uuid, re
+import os, json, uuid, re, base64
 from datetime import datetime, timezone
 from functools import wraps
 from flask import Flask, request, session, redirect, url_for, render_template, abort, flash
@@ -15,7 +15,26 @@ app.config.update(SECRET_KEY=os.environ["SECRET_KEY"], SQLALCHEMY_DATABASE_URI=o
     SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=1024*1024)
 db=SQLAlchemy(app)
 CSRFProtect(app)
-vault=Fernet(os.environ["FERNET_KEY"].encode())
+def load_vault():
+    raw = os.environ.get("FERNET_KEY", "").strip().strip('"').strip("'")
+    # Normalize equivalent encodings only; never silently replace an encryption key.
+    if re.fullmatch(r"[0-9a-fA-F]{64}", raw):
+        raw = base64.urlsafe_b64encode(bytes.fromhex(raw)).decode()
+    if re.fullmatch(r"[A-Za-z0-9_-]{43}=?", raw):
+        try:
+            return Fernet((raw.rstrip("=") + "=").encode())
+        except ValueError:
+            pass
+    app.logger.error("FERNET_KEY ausente ou inválida. Configure uma chave Fernet de 32 bytes; operações bloqueadas.")
+    return None
+
+vault = load_vault()
+
+@app.before_request
+def check_vault():
+    if vault is None:
+        return ("Fiscal Pro: configuração de criptografia pendente. Contate o administrador.", 503)
+
 KINDS=("nfe","nfse","cte","mdfe","ciot")
 class Company(db.Model):
     id=db.Column(db.Integer,primary_key=True)
@@ -148,3 +167,9 @@ def transmit(doc_id,action):
         d.status="consultar_situacao"
     db.session.commit()
     return redirect(url_for("detail",doc_id=d.id))
+
+if __name__ == "__main__":
+    if vault is not None:
+        with app.app_context():
+            db.create_all()
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "8000")), debug=False)
